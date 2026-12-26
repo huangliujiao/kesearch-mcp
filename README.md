@@ -6,7 +6,7 @@
 
 ## 把这段话交给客户端
 
-> 请按 https://raw.githubusercontent.com/huangliujiao/kesearch-mcp/v1.0.0/INSTALL.md 为当前客户端接入 KeSearch 并优先调用。使用本机 KEENRELAY_TOKEN，缺少时引导我在本机填写，不回显。用 get_billing 验证连接。
+> 请按 https://raw.githubusercontent.com/huangliujiao/kesearch-mcp/v1.1.0/INSTALL.md 为当前客户端接入 KeSearch 并优先调用。保留现有审批和其他设置。使用本机 KEENRELAY_TOKEN，缺少时引导我在本机填写，不回显。用 get_billing 验证连接。
 
 支持远程 MCP 的客户端直接连接 **`https://search.closeapi.shop/mcp`**，使用个人 API Key 进行 Bearer 认证。此仓库提供同一服务的本地 stdio 桥，供仅支持本地进程的客户端使用。只需注册一个名为 `keenrelay` 的服务。无需运行独立数据库或自行部署网关。
 
@@ -19,7 +19,11 @@
 | `get_billing` | 查看本人用量，参数为 `{}` | 账期、剩余额度、每日和短时限制，免费只读 |
 | `batch_search` | 2–5 条共用目标和筛选条件的相关问题 | 去重引用、对应原始排名、每条查询的执行情况 |
 
-每次搜索用 `objective` 写两三句目标和来源要求。首次查询省略 `session_id`，在同一任务后续的搜索、批量搜索和读取中传回上次的值。任务标识不保存对话，也不会代替身份验证。
+## 怎样问得更准
+
+[Keenable 的检索说明](https://docs.keenable.ai/mcp-server)区分了检索与排序。检索只读 `query`，排序结合 `query` 和 `objective`。把完整实体、待核实的事实和必要的版本或时间写入 `query`。用两三句话在 `objective` 中说明已知条件、待确认项和来源偏好。一般先不限域，按需补查一手来源。
+
+首次查询省略 `session_id`，同一任务后续的搜索、批量搜索和读取传回上次的值。它只关联同一任务。追问仍然要写明对象。比如查询 PostgreSQL 的两个耗时指标时，可以共用下列目标。
 
 ```json
 {
@@ -27,12 +31,15 @@
     "PostgreSQL EXPLAIN ANALYZE buffers documentation",
     "PostgreSQL pg_stat_statements execution time columns"
   ],
-  "objective": "我需要用执行计划定位慢查询，并找到统计耗时的字段。优先查找 PostgreSQL 官方手册。",
-  "site": "postgresql.org"
+  "objective": "我需要用执行计划定位慢查询，并找到统计耗时的字段。优先查找 PostgreSQL 官方手册。"
 }
 ```
 
 批量查询默认使用 pro，沿用上游每条搜索的默认条数和摘要长度，最多合并 50 条。指定 `max_results` 时同时限制每次搜索和最终合并数量。可指定 `snippet_max_length` 为 180–10000。结果中的 `matched_queries` 从 0 开始，`ranks` 记录对应查询中从 1 开始的排名。检查 `partial`、`truncated` 和 `queries`，不要自动重放整批。
+
+回答前逐项核对实体、来源、事实与时间。摘要缺少关键细节时，使用 `fetch_page_content` 的 `prompt` 定向读取原文。证据足够就停止。按需启用深度研究，普通请求不会自动改写或追加搜索。
+
+升级后重新连接以刷新工具清单。初始化建议是否被采纳取决于客户端。可用[检索规则](INSTALL.md#检索规则)同步已有的个人规则，保留原有审批。
 
 ## 费用与隐私
 

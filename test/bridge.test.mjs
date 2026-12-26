@@ -94,3 +94,47 @@ test('stdio framing handles fragmented UTF-8, oversized and malformed lines',asy
 });
 
 test('remote API URL is constant',()=>assert.equal(endpoint,'https://search.closeapi.shop/mcp'));
+
+test('each query, follow-up and batch reaches the server unchanged exactly once', async () => {
+  const sent=[];
+  const run=createBridge(fakeKey, async (_,options)=>{
+    const m=JSON.parse(options.body);
+    sent.push(m);
+    return reply(m.id,{content:[{type:'text',text:'evidence'}]});
+  });
+  const args={objective:'Verify the workspace keys. Prefer the project reference.',
+    mode:'pro',max_results:10,snippet_max_length:800,output_format:'json'};
+  const requests=[
+    call('search_web_pages',{query:'uv Python workspace in pyproject.toml',...args},1),
+    call('search_web_pages',{query:'uv Python workspace dependencies',...args,session_id:'group'},2),
+    call('search_web_pages',{query:'what about it?',session_id:'group'},3),
+    call('batch_search',{queries:['uv workspace members','uv workspace excludes'],
+      ...args,site:'docs.astral.sh',session_id:'group'},4)
+  ];
+  for (const m of requests) assert.equal((await run(m)).id,m.id);
+  assert.deepEqual(sent,requests);
+});
+
+test('setup docs pin this version and retain user approval preferences', async () => {
+  const {readFile}=await import('node:fs/promises');
+  const read=file=>readFile(new URL('../'+file,import.meta.url),'utf8');
+  const {version}=JSON.parse(await read('package.json'));
+  const install=await read('INSTALL.md');
+  const usage=await read('README.md');
+  const skill=await read('skills/kesearch/SKILL.md');
+  assert.equal(spawnSync(process.execPath,['bin/kesearch-mcp.mjs','--version'],
+    {encoding:'utf8',env:{}}).stdout.trim(),version);
+  assert.ok(install.includes('kesearch-mcp#v'+version));
+  assert.ok(usage.includes('kesearch-mcp/v'+version+'/INSTALL.md'));
+  assert.doesNotMatch(install,/approval_mode\s*=/);
+  const parts=install.split(/<!-- KeSearch:(?:start|end) -->/);
+  assert.equal(parts.length,3);
+  for(const word of [...tools,'query','objective','session_id','site','2–3']) {
+    assert.ok(parts[1].includes(word) && skill.includes(word),word);
+  }
+  for(const doc of [usage,install,skill]) {
+    const blocks=Array.from(doc.matchAll(/\x60{3}json\r?\n([\s\S]*?)\x60{3}/g));
+    assert.ok(blocks.length);
+    for(const [,body] of blocks) JSON.parse(body);
+  }
+});

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createBridge, serve, tools } from '../src/bridge.mjs';
 
-const version = '1.0.0';
+const version = '1.1.0';
 async function main() {
   const args = process.argv.slice(2);
   if (args.length === 1 && args[0] === '--version') return console.log(version);
