@@ -1,0 +1,27 @@
+{
+  "name": "kesearch-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KeSearch MCP for web search, page reading, personal quota and related queries",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "bin": {
+    "kesearch-mcp": "bin/kesearch-mcp.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "INSTALL.md",
+    "skills/"
+  ],
+  "scripts": {
+    "test": "node --test test/bridge.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/huangliujiao/kesearch-mcp.git"
+  }
+}

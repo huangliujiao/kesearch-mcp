@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable, Writable } from 'node:stream';
+import { spawnSync } from 'node:child_process';
+import { createBridge, endpoint, serve, tools } from '../src/bridge.mjs';
+
+const fakeKey = 'kr_' + 'SYNTHETIC'.repeat(4);
+const msg = (id, method, params = {}) => ({jsonrpc:'2.0', id, method, params});
+const call = (name, args = {}, id = 1) => msg(id, 'tools/call', { name, arguments:args });
+const reply = (id,result) => Response.json({jsonrpc:'2.0', id, result});
+
+test('no arguments or fallback destination for credentials', () => {
+  assert.throws(() => createBridge(''));
+  assert.throws(() => createBridge('wrong'));
+  const p = spawnSync(process.execPath, ['bin/kesearch-mcp.mjs', fakeKey], {encoding:'utf8',env:{}});
+  assert.equal(p.status, 2);
+  assert.equal(p.stdout, '');
+  assert.ok(!p.stderr.includes(fakeKey));
+});
+
+test('initialization, upstream instructions and live tools are preserved', async () => {
+  const run=createBridge(fakeKey,async (url,options) => {
+    assert.equal(url,'https://search.closeapi.shop/mcp');
+    assert.equal(options.redirect,'error');
+    assert.equal(options.headers.Authorization, 'Bearer '+fakeKey);
+    assert.ok(!options.body.includes(fakeKey));
+    const {id,method}=JSON.parse(options.body);
+    if(method==='initialize')return reply(id,{instructions:'official context',protocolVersion:'2025-06-18'});
+    assert.equal(options.headers['MCP-Protocol-Version'],'2025-06-18');
+    return reply(id,{tools:[...tools,'unknown'].map(name=>({name}))});
+  });
+  const init=await run(msg(0,'initialize'));
+  assert.equal(init.result.instructions,'official context');
+  assert.deepEqual((await run(msg('list','tools/list'))).result.tools.map(t=>t.name),tools);
+  assert.deepEqual((await run(msg(2,'ping'))).result,{});
+  assert.equal(await run({jsonrpc:'2.0',method:'notifications/initialized'}),undefined);
+});
+
+test('all four calls keep arguments, response metadata and ids', async () => {
+  const calls=[];
+  const run=createBridge(fakeKey,async (url,{body})=>{
+    const m=JSON.parse(body);
+    calls.push(m);
+    return reply(m.id,{content:[{type:'text',text:'answer'}],_meta:{test:1}});
+  });
+  const messages=[
+    call('search_web_pages',{query:'文档',objective:'Find primary sources. Prefer the manual.'}),
+    call('fetch_page_content',{urls:['https://example.org'],session_id:'task1'}),
+    call('get_billing'),
+    call('batch_search',{queries:['a','b'],session_id:'task1'})
+  ];
+  for (const m of messages) assert.equal((await run(m)).result._meta.test,1);
+  assert.deepEqual(calls,messages);
+  assert.equal((await run(call('other'))).error.code,-32602);
+  assert.equal(calls.length,4);
+});
+
+test('no request replays, no credential or upstream error body in diagnostics',async()=>{
+  let count=0;
+  const run=createBridge(fakeKey,async()=>{count++;return new Response(fakeKey,{status:429});});
+  const result=await run(call('batch_search'));
+  assert.match(result.error.message,/429/);
+  assert.ok(!JSON.stringify(result).includes(fakeKey));
+  assert.equal(count,1);
+  const broken=createBridge(fakeKey,async()=>{throw Error(fakeKey);});
+  assert.ok(!JSON.stringify(await broken(call('get_billing'))).includes(fakeKey));
+  assert.equal((await createBridge(fakeKey,async()=>reply(123,{}))(call('get_billing'))).error.code,-32603);
+});
+
+test('duplicate and cancelled requests never cause extra work',async()=>{
+  let count=0;
+  const run=createBridge(fakeKey,async (_,opts)=>new Promise((resolve,reject)=>{
+    count++;
+    opts.signal.addEventListener('abort',()=>reject(Error('cancelled')),{once:true});
+  }));
+  const pending=run(call('get_billing'));
+  assert.equal((await run(call('get_billing'))).error.code,-32600);
+  await run({jsonrpc:'2.0',method:'notifications/cancelled',params:{requestId:1}});
+  assert.equal(await pending,undefined);
+  assert.equal(count,1);
+});
+
+test('stdio framing handles fragmented UTF-8, oversized and malformed lines',async()=>{
+  const chunks=[];
+  const writer=new Writable({write(data,enc,done){chunks.push(data.toString());done();}});
+  const line=JSON.stringify(msg('测试','ping'));
+  const bytes=Buffer.from(line+'\r\n{bad}\n'+'x'.repeat(160001)+'\n'+line+'\n');
+  const pos=bytes.indexOf('测')+1;
+  await serve(Readable.from([bytes.subarray(0,pos),bytes.subarray(pos)]),writer,createBridge(fakeKey));
+  const replies=chunks.map(x=>JSON.parse(x));
+  assert.equal(replies.length,4);
+  assert.equal(replies.filter(x=>x.id==='测试').length,2);
+  assert.deepEqual(replies.filter(x=>x.error).map(x=>x.error.code),[-32700,-32600]);
+});
+
+test('remote API URL is constant',()=>assert.equal(endpoint,'https://search.closeapi.shop/mcp'));
