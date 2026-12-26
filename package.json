@@ -1,6 +1,6 @@
 {
   "name": "kesearch-mcp",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "KeSearch MCP for web search, page reading, personal quota and related queries",
   "license": "UNLICENSED",
@@ -18,7 +18,7 @@
     "skills/"
   ],
   "scripts": {
-    "test": "node --test test/bridge.test.mjs"
+    "test": "node --test test/bridge.test.mjs test/transport.test.mjs"
   },
   "repository": {
     "type": "git",

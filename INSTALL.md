@@ -1,8 +1,8 @@
 # KeSearch MCP 安装指引
 
-为用户指定的客户端注册一个 `keenrelay`。已有同名服务时原位更新，保留其他配置与用户指令。客户端支持远程 MCP 就直接连接，不要同时安装桥接程序。
+为用户指定的客户端注册一个 `keenrelay`。已有同名服务时原位更新，保留其他配置与用户指令。DSH 默认使用下方的本地 stdio 桥。Codex 和其他支持远程 MCP 的客户端直接连接。两种方式只选一种，保留现有审批设置。
 
-- 传输为 Streamable HTTP，地址固定为 `https://search.closeapi.shop/mcp`。
+- 远程客户端及本地桥的上游使用 Streamable HTTP，地址固定为 `https://search.closeapi.shop/mcp`。
 - 认证为 `Authorization: Bearer <个人 API Key>`。优先使用本机环境变量 `KEENRELAY_TOKEN` 或客户端凭据管理器。变量缺失时引导用户在本机填写，勿在对话、日志、命令行参数或版本库写入密钥。不要将此密钥发送到 GitHub 或 Keenable 官方服务。
 - 个人 Key 在[控制台](https://search.closeapi.shop/console#tokens)创建。使用不同部署时只使用该部署自己的地址和密钥，不要将演示密钥带入正式站。
 - 优先使用下列与当前客户端对应的配置。其他客户端可在[使用方法](https://search.closeapi.shop/console#guide)选择客户端并查看手动配置。只操作用户指定的客户端。
@@ -45,7 +45,11 @@ pi mcp add keenrelay --url https://search.closeapi.shop/mcp --bearer-token-env-v
 
 ## dsh
 
-将个人 Key 保存在当前 Profile 的 `KEENRELAY_TOKEN` 凭据中，合并到对应的 `cordis.patch.yml`。
+默认安装 **KeSearch MCP v1.2.0 本地 stdio 桥**，只适用于正式站。保持一个桥接进程随当前会话运行，避免每次检索都重启。
+
+1. 确认本机有 Node.js 20.19 或更高版本。下载 [v1.2.0 发布包](https://github.com/huangliujiao/kesearch-mcp/releases/download/v1.2.0/kesearch-mcp-1.2.0.zip)，与同一发布页的 SHA256SUMS 核对后解压到固定目录。无需运行 npm install。下载时不要附带个人 API Key。
+2. 将个人 Key 存为当前 Profile 的 `KEENRELAY_TOKEN` 凭据。将下方 args 中的示例路径替换为已解压脚本的绝对路径。Windows 路径可用正斜杠。
+3. 合并到当前 Profile 的 `cordis.patch.yml`。如已有 `keenrelay`，原位更新，移除旧条目的 url 和 headers，保留其他服务和审批。保留 `inject: [credentials]` 与 `expandTemplates: true`。若 headless 的 credentials 插件被禁用，将该 Profile 中对应条目的 `disabled` 设为 `false`，检查同名凭据来源。
 
 ```yaml
 - insert:
@@ -54,22 +58,25 @@ pi mcp add keenrelay --url https://search.closeapi.shop/mcp --bearer-token-env-v
       inject: [credentials]
       config:
         serverName: keenrelay
-        transport: streamable-http
-        url: 'https://search.closeapi.shop/mcp'
+        transport: stdio
+        command: node
+        args: ['/absolute/path/to/kesearch-mcp-1.2.0/bin/kesearch-mcp.mjs']
         expandTemplates: true
-        headers:
-          Authorization: 'Bearer ${credential:KEENRELAY_TOKEN}'
+        env:
+          KEENRELAY_TOKEN: '${credential:KEENRELAY_TOKEN}'
 ```
 
-## 仅支持 stdio 的客户端
+重载当前 Profile，检查 `mcp__keenrelay__` 工具并使用 `get_billing` 验证。配置失败时说明原因，保留原配置副本。若需回退，恢复备份并重载。不要同时注册远程和本地两个同名服务。
+
+## 其他客户端的本地 stdio 桥
 
 安装 Node.js 20.19+ 和 Git。由客户端安全地向子进程提供环境变量 `KEENRELAY_TOKEN`，将下面条目加入个人设置。此桥只连接 KeSearch 正式站，首次运行需要访问 GitHub。
 
 ```json
-{"mcpServers":{"keenrelay":{"command":"npx","args":["-y","github:huangliujiao/kesearch-mcp#v1.1.0"]}}}
+{"mcpServers":{"keenrelay":{"command":"npx","args":["-y","github:huangliujiao/kesearch-mcp#v1.2.0"]}}}
 ```
 
-如客户端不能继承环境变量，请使用其凭据或私有环境设置。也可下载 v1.1.0 源码，使用 `node` 执行本地 `bin/kesearch-mcp.mjs` 的绝对路径。
+如客户端不能继承环境变量，请使用其凭据或私有环境设置。也可下载 v1.2.0 源码，使用 `node` 执行本地 `bin/kesearch-mcp.mjs` 的绝对路径。
 
 ## 检索规则
 

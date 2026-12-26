@@ -126,6 +126,16 @@ test('setup docs pin this version and retain user approval preferences', async (
     {encoding:'utf8',env:{}}).stdout.trim(),version);
   assert.ok(install.includes('kesearch-mcp#v'+version));
   assert.ok(usage.includes('kesearch-mcp/v'+version+'/INSTALL.md'));
+  const dsh=install.split('## dsh\n')[1].split('\n## ')[0];
+  assert.ok(dsh.includes('/releases/download/v'+version+'/kesearch-mcp-'+version+'.zip'));
+  for (const part of ['transport: stdio','command: node','inject: [credentials]',
+    'expandTemplates: true',"KEENRELAY_TOKEN: '${credential:KEENRELAY_TOKEN}'",
+    'kesearch-mcp-'+version+'/bin/kesearch-mcp.mjs']) assert.ok(dsh.includes(part),part);
+  assert.doesNotMatch(dsh,/transport: streamable-http|^\s*(?:url|headers):/m);
+  const codex=install.split('## Codex\n')[1].split('\n## ')[0];
+  assert.ok(codex.includes('url = "'+endpoint+'"'));
+  assert.ok(codex.includes('bearer_token_env_var = "KEENRELAY_TOKEN"'));
+  assert.doesNotMatch(codex,/stdio|npx/);
   assert.doesNotMatch(install,/approval_mode\s*=/);
   const parts=install.split(/<!-- KeSearch:(?:start|end) -->/);
   assert.equal(parts.length,3);

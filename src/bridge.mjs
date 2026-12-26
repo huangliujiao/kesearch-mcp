@@ -1,7 +1,8 @@
 // One stdio connection per client. Credentials never come from tool arguments.
 import { once } from 'node:events';
+import { createTransport, endpoint } from './transport.mjs';
 
-export const endpoint = 'https://search.closeapi.shop/mcp';
+export { endpoint };
 export const tools = Object.freeze(['search_web_pages', 'fetch_page_content', 'get_billing', 'batch_search']);
 const maxRequest = 160_000;
 const maxResponse = 32 * 1024 * 1024;
@@ -24,11 +25,12 @@ async function readResponse(response) {
   return JSON.parse(Buffer.concat(parts, bytes).toString('utf8'));
 }
 
-export function createBridge(token, request = fetch) {
+export function createBridge(token, request) {
   if (!/^kr_[A-Za-z0-9_-]{20,280}$/.test(token ?? '')) throw new Error('Missing KeSearch API key');
+  const transport = request ? { post:request } : createTransport();
   const pending = new Map();
   let protocol;
-  return async function dispatch(message) {
+  async function dispatch(message) {
     const id = validId(message?.id) ? message.id : null;
     if (!object(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
       return failure(id, -32600, 'Invalid JSON-RPC request');
@@ -57,7 +59,7 @@ export function createBridge(token, request = fetch) {
       };
       if (protocol) headers['MCP-Protocol-Version'] = protocol;
       // One request only. A timeout does not imply that the server did not bill a search.
-      const res = await request(endpoint, {
+      const res = await transport.post(endpoint, {
         method: 'POST', redirect: 'error', headers, body,
         signal: AbortSignal.any([abort.signal, AbortSignal.timeout(120_000)])
       });
@@ -83,7 +85,9 @@ export function createBridge(token, request = fetch) {
     } finally {
       pending.delete(id);
     }
-  };
+  }
+  dispatch.close = () => transport.close?.();
+  return dispatch;
 }
 
 export async function serve(input, output, dispatch) {
